@@ -141,6 +141,7 @@ MacPorts Portfiles typically use column 20."
    :feature 'string
    '((quoted_word) @font-lock-string-face
      (braced_word_simple) @font-lock-string-face
+     (raw_braced_word) @font-lock-string-face
      (((command name: (simple_word) @cmd
                 arguments: (word_list) @font-lock-string-face))
       (:match "\\`\\(?:long_\\)?description\\'" @cmd)))
@@ -171,14 +172,16 @@ MacPorts Portfiles typically use column 20."
 
    :feature 'builtin
    :override t
-   `(((command name: (simple_word) @font-lock-builtin-face
-               arguments: (word_list))
-      (:match ,portfile-ts--builtin-regexp
-              @font-lock-builtin-face)))
+   `((reinplace_command "reinplace" @font-lock-builtin-face)
+     (((command name: (simple_word) @font-lock-builtin-face
+                arguments: (word_list))
+       (:match ,portfile-ts--builtin-regexp
+               @font-lock-builtin-face))))
 
    :feature 'property
    :override t
-   `((command "license" @font-lock-property-name-face)
+   `((livecheck_regex_command "livecheck.regex" @font-lock-property-name-face)
+     (command "license" @font-lock-property-name-face)
      (command "platforms" @font-lock-property-name-face)
      (command "maintainers" @font-lock-property-name-face)
      (((command name: (simple_word) @font-lock-property-name-face
@@ -287,6 +290,7 @@ MacPorts Portfiles typically use column 20."
      ((node-is "}") parent-bol 0 portfile-ts--argument-indent)
      ((parent-is "if_command") parent-bol portfile-ts-indent-offset)
      ((parent-is "braced_word") parent-bol portfile-ts-indent-offset)
+     ((parent-is "braced_script") parent-bol portfile-ts-indent-offset)
      ((parent-is "source_file") column-0 0))))
 
 ;;; Imenu
