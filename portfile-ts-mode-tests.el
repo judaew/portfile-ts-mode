@@ -345,6 +345,25 @@
     (should-not (memq 'treesit-font-lock-rules-mismatch warnings))
     (should-not disabled)))
 
+(ert-deftest portfile-ts-mode-test-comments-escaped-newline-lf-crlf ()
+  "Tree-sitter comment + `forward-comment' cover escaped LF and CRLF."
+  (dolist (eol '("\n" "\r\n"))
+    (let ((sample (concat "# foo \\" eol "bar" eol "baz" eol)))
+      (portfile-ts-mode-tests--with-portfile sample
+        (font-lock-ensure)
+        (let ((bar-start (portfile-ts-mode-tests--search "bar"))
+              (bar-end (point))
+              (baz-start (portfile-ts-mode-tests--search "baz")))
+          (should (eq (get-text-property bar-start 'face) 'font-lock-comment-face))
+          (should-not (eq (get-text-property baz-start 'face) 'font-lock-comment-face))
+          (should (portfile-ts-mode-tests--cap '((comment) @comment)))
+          (goto-char (point-min))
+          (should (forward-comment 1))
+          (let ((result (point)))
+            (should (>= result bar-end))
+            (should (< result baz-start))
+            (should-not (= result bar-start))))))))
+
 (provide 'portfile-ts-mode-tests)
 
 ;;; portfile-ts-mode-tests.el ends here

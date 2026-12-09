@@ -259,6 +259,107 @@ MacPorts Portfiles typically use column 20."
    :override t
    '((ERROR) @font-lock-warning-face)))
 
+;;; Comment navigation
+;;  -----------------
+
+(defun portfile-ts--comment-nodes ()
+  "Return tree-sitter comment nodes in `treesit-primary-parser', sorted."
+  (when treesit-primary-parser
+    (sort
+     (mapcar #'cdr
+             (treesit-query-capture
+              (treesit-parser-root-node treesit-primary-parser)
+              '((comment) @comment)))
+     (lambda (a b)
+       (< (treesit-node-start a) (treesit-node-start b))))))
+
+(defun portfile-ts--whitespace-between-p (beg end)
+  "Return non-nil if BEG..END in current buffer contains only whitespace."
+  (or (<= end beg)
+      (string-match-p
+       "\\`[ \t\r\n\f]*\\'"
+       (buffer-substring-no-properties beg end))))
+
+(defun portfile-ts--scan-forward-comments (remaining comments)
+  "Skip REMAINING comments from point; COMMENTS are sorted comment nodes."
+  (if (zerop remaining)
+      t
+    (let ((point (point)))
+      (when-let* ((node
+                   (or
+                    (cl-find-if
+                     (lambda (node)
+                       (and (<= (treesit-node-start node) point)
+                            (< point (treesit-node-end node))))
+                     comments)
+                    (cl-find-if
+                     (lambda (node)
+                       (and (>= (treesit-node-start node) point)
+                            (portfile-ts--whitespace-between-p
+                             point (treesit-node-start node))))
+                     comments))))
+        (goto-char (treesit-node-end node))
+        (portfile-ts--scan-forward-comments (1- remaining) comments)))))
+
+(defun portfile-ts--scan-backward-comments (remaining comments)
+  "Skip REMAINING comments backward; COMMENTS are sorted comment nodes."
+  (if (zerop remaining)
+      t
+    (let* ((point (point))
+           (reversed (reverse comments))
+           (node
+            (or
+             (cl-find-if
+              (lambda (node)
+                (and (< (treesit-node-start node) point)
+                     (< point (treesit-node-end node))))
+              comments)
+             (cl-find-if
+              (lambda (node)
+                (and (<= (treesit-node-end node) point)
+                     (portfile-ts--whitespace-between-p
+                      (treesit-node-end node) point)))
+              reversed))))
+      (when node
+        (goto-char (treesit-node-start node))
+        (portfile-ts--scan-backward-comments (1- remaining) comments)))))
+
+(defun portfile-ts--forward-comment-positive (count)
+  "Move forward across COUNT comments, returning non-nil on success."
+  (let ((original-point (point))
+        (comments (portfile-ts--comment-nodes)))
+    (if (portfile-ts--scan-forward-comments count comments)
+        t
+      (goto-char original-point)
+      nil)))
+
+(defun portfile-ts--forward-comment-negative (count)
+  "Move backward across COUNT comments, returning non-nil on success."
+  (let ((original-point (point))
+        (comments (portfile-ts--comment-nodes)))
+    (if (portfile-ts--scan-backward-comments count comments)
+        t
+      (goto-char original-point)
+      nil)))
+
+(defun portfile-ts--forward-comment (count)
+  "Portfile `forward-comment-function' honoring escaped LF and CRLF."
+  (let ((n (or count 1)))
+    (cond
+     ((zerop n)
+      (let ((forward-comment-function nil))
+        (forward-comment 0)))
+     ((minusp n)
+      (if comment-end-can-be-escaped
+          (portfile-ts--forward-comment-negative (- n))
+        (let ((forward-comment-function nil))
+          (forward-comment n))))
+     (t
+      (if comment-end-can-be-escaped
+          (portfile-ts--forward-comment-positive n)
+        (let ((forward-comment-function nil))
+          (forward-comment n)))))))
+
 ;;; Indentation
 ;;  ----------
 
@@ -423,6 +524,8 @@ MacPorts Portfiles typically use column 20."
     (setq-local comment-end "")
     (setq-local comment-start-skip (rx "#" (* (syntax whitespace))))
     (setq-local comment-start-line-regexp comment-start-skip)
+    (setq-local comment-end-can-be-escaped t)
+    (setq-local forward-comment-function #'portfile-ts--forward-comment)
 
     ;; Font-lock
     (setq-local treesit-font-lock-settings portfile-ts--font-lock-rules)
