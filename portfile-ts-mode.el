@@ -26,6 +26,7 @@
 
 ;; TODO: eldoc
 
+(require 'cl-lib)
 (require 'treesit)
 (require 'json)
 (require 'rx)
@@ -131,6 +132,18 @@ MacPorts Portfiles typically use column 20."
 ;;; Font lock
 ;;  ---------
 
+(defconst portfile-ts--word-patterns
+  (vector
+   '(simple_word)
+   '(quoted_word)
+   '(braced_word)
+   '(command_substitution)
+   '(variable_substitution)
+   '(escaped_character)
+   '(negated_word)
+   '(unpack))
+  "Tree-sitter query alternation for named shapes reachable through `_word'.")
+
 (defvar portfile-ts--font-lock-rules
   (treesit-font-lock-rules
    :default-language 'portfile
@@ -157,26 +170,34 @@ MacPorts Portfiles typically use column 20."
      (subport_command    "subport" @font-lock-keyword-face)
      (phase_hook name: (phase_name) @font-lock-keyword-face)
      (if_command      "if" @font-lock-keyword-face)
+     (if_command      "then" @font-lock-keyword-face)
      (elseif_clause   "elseif" @font-lock-keyword-face)
+     (elseif_clause   "then" @font-lock-keyword-face)
      (else_clause     "else" @font-lock-keyword-face)
      (foreach_command "foreach" @font-lock-keyword-face)
      (while_command   "while" @font-lock-keyword-face)
      (for_command     "for" @font-lock-keyword-face)
      (switch_command  "switch" @font-lock-keyword-face)
+     (switch_command  "--" @font-lock-keyword-face)
+     (switch_command  "-exact" @font-lock-keyword-face)
+     (switch_command  "-glob" @font-lock-keyword-face)
+     (switch_command  "-regexp" @font-lock-keyword-face)
+     (switch_command  "-nocase" @font-lock-keyword-face)
+     (switch_command  "-matchvar" @font-lock-keyword-face)
+     (switch_command  "-indexvar" @font-lock-keyword-face)
      (proc_command    "proc" @font-lock-keyword-face))
 
    ;; Fallback: anything not matched by builtin/property below.
    :feature 'function
-   '((command name: (simple_word) @font-lock-function-call-face
-              arguments: (word_list)))
+   `((command name: ,portfile-ts--word-patterns @font-lock-function-call-face))
 
    :feature 'builtin
    :override t
    `((reinplace_command "reinplace" @font-lock-builtin-face)
      (((command name: (simple_word) @font-lock-builtin-face
-                arguments: (word_list))
+                ))
        (:match ,portfile-ts--builtin-regexp
-               @font-lock-builtin-face))))
+               @font-lock-builtin-face)))
 
    :feature 'property
    :override t
@@ -186,13 +207,15 @@ MacPorts Portfiles typically use column 20."
      (command "platforms" @font-lock-property-name-face)
      (command "maintainers" @font-lock-property-name-face)
      (((command name: (simple_word) @font-lock-property-name-face
-                arguments: (word_list)))
+                ))
       (:match ,portfile-ts--option-regexp
               @font-lock-property-name-face)))
 
    :feature 'variable
    :override t
    `((variable_substitution) @font-lock-variable-name-face
+     (switch_command matchvar: (_) @font-lock-variable-name-face)
+     (switch_command indexvar: (_) @font-lock-variable-name-face)
      ;; Target variable of `set foo ...`
      (((command name: (simple_word) @cmd
                 arguments: (word_list (simple_word)
@@ -209,7 +232,10 @@ MacPorts Portfiles typically use column 20."
 
    :feature 'operator
    '((unpack) @font-lock-operator-face
-     (command_substitution ["[" "]"] @font-lock-operator-face))
+     (negated_word "!" @font-lock-operator-face)
+     (command_substitution ["[" "]"] @font-lock-operator-face)
+     (quoted_word "$[" @font-lock-operator-face)
+     (quoted_word "]" @font-lock-operator-face))
 
    :feature 'link
    '(((simple_word) @link
@@ -223,10 +249,11 @@ MacPorts Portfiles typically use column 20."
               @font-lock-type-face)))
 
    :feature 'definition
-   '((proc_command proc_name: (simple_word) @font-lock-function-name-face)
-     (variant_command variant: (simple_word) @font-lock-constant-face)
-     (subport_command subport: (simple_word) @font-lock-constant-face)
-     (portgroup_command group: (simple_word) @font-lock-type-face))
+   `((proc_command proc_name: ,portfile-ts--word-patterns @font-lock-function-name-face)
+     (variant_command variant: ,portfile-ts--word-patterns @font-lock-constant-face)
+     (subport_command subport: ,portfile-ts--word-patterns @font-lock-constant-face)
+     (portgroup_command group: ,portfile-ts--word-patterns @font-lock-type-face)
+     (switch_pair pattern: (_) @font-lock-constant-face))
 
    :feature 'error
    :override t

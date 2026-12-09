@@ -44,6 +44,16 @@
   "Return the number of captures for QUERY in the current buffer."
   (length (treesit-query-capture treesit-primary-parser query)))
 
+(defun portfile-ts-mode-tests--face-at (pos)
+  "Return face at POS."
+  (get-text-property pos 'face))
+
+(defun portfile-ts-mode-tests--search (needle)
+  "Move point to start of NEEDLE and return point."
+  (goto-char (point-min))
+  (search-forward needle)
+  (- (point) (length needle)))
+
 (defmacro portfile-ts-mode-tests--with-portfile (content &rest body)
   "Insert CONTENT in a Portfile buffer and evaluate BODY in it."
   (declare (indent 1) (debug t))
@@ -57,7 +67,7 @@
 ;;; Queries
 
 (ert-deftest portfile-ts-mode-test-modified-queries-compile ()
-  "Queries changed for the new grammar compile successfully."
+  "Queries changed for the new grammar compile and match current `dev'."
   (dolist (query '(((raw_braced_word) @font-lock-string-face)
                    ((reinplace_command "reinplace" @font-lock-builtin-face))
                    ((livecheck_regex_command "livecheck.regex" @font-lock-property-name-face))))
@@ -204,6 +214,136 @@
     (search-forward "elseif")
     (should (eq (get-text-property (1- (point)) 'face)
                 'font-lock-keyword-face))))
+
+(ert-deftest portfile-ts-mode-test-control-then-keyword ()
+  "Optional `then' in `if' and `elseif' receives keyword highlighting."
+  (portfile-ts-mode-tests--with-portfile
+      "if {${x}} then { a } elseif {${y}} then { b } else { c }\n"
+    (font-lock-ensure)
+    (let ((pos (portfile-ts-mode-tests--search "then")))
+      (should (eq (portfile-ts-mode-tests--face-at pos) 'font-lock-keyword-face)))
+    (let ((pos (portfile-ts-mode-tests--search "then")))
+      (should (eq (portfile-ts-mode-tests--face-at pos) 'font-lock-keyword-face)))))
+
+(ert-deftest portfile-ts-mode-test-negated-word-operator ()
+  "Leading `!' in `negated_word' receives operator highlighting."
+  (dolist (sample '("if !$x { a }\n"
+                    "if ![variant_isset docs] { a }\n"
+                    "if !{$result} { a }\n"
+                    "if ![string match a $y] { a }\n"))
+    (portfile-ts-mode-tests--with-portfile sample
+      (font-lock-ensure)
+      (let ((pos (portfile-ts-mode-tests--search "!")))
+        (should (eq (portfile-ts-mode-tests--face-at pos)
+                    'font-lock-operator-face))))))
+
+(ert-deftest portfile-ts-mode-test-no-argument-commands ()
+  "Commands do not require `arguments: (word_list)' for name highlighting."
+  (dolist (case '(("foo" . font-lock-function-call-face)
+                  ("readdir" . font-lock-builtin-face)
+                  ("xinstall" . font-lock-builtin-face)
+                  ("file" . font-lock-builtin-face)
+                  ("copy" . font-lock-builtin-face)))
+    (portfile-ts-mode-tests--with-portfile (concat (car case) "\n")
+      (font-lock-ensure)
+      (let ((pos (portfile-ts-mode-tests--search (car case))))
+        (should (eq (portfile-ts-mode-tests--face-at pos) (cdr case))))
+      (should (portfile-ts-mode-tests--cap '((command name: (simple_word) @name))))
+      (should (= 0 (portfile-ts-mode-tests--cap
+                    '((command name: (simple_word) @name arguments: (word_list)))))))))
+
+(ert-deftest portfile-ts-mode-test-switch-all-current-elements ()
+  "Highlight current `switch' options, fields, and non-braced `switch_pair'."
+  (portfile-ts-mode-tests--with-portfile
+      "switch -exact -glob -regexp -nocase -matchvar m -indexvar i -- x a {b}\n"
+    (let ((root (treesit-parser-root-node treesit-primary-parser)))
+      (dolist (token '("--" "-exact" "-glob" "-regexp" "-nocase"
+                       "-matchvar" "-indexvar"))
+        (should (treesit-query-capture root `((switch_command ,token @x)))))
+      (should (treesit-query-capture root '((switch_command name: "switch" @x))))
+      (should (treesit-query-capture root '((switch_command subject: (_) @x))))
+      (should (treesit-query-capture root '((switch_command matchvar: (_) @x))))
+      (should (treesit-query-capture root '((switch_command indexvar: (_) @x))))
+      (should (treesit-query-capture root '((switch_pair pattern: (_) @x))))
+      (should (treesit-query-capture root '((switch_pair body: (_) @x))))))
+  (portfile-ts-mode-tests--with-portfile
+      "switch -glob -matchvar m -indexvar i -- ${x} {\na* { puts a }\n}\n"
+    ;; Braced switch body is `body: braced_word', not `repeat1(switch_pair)'.
+    (should (portfile-ts-mode-tests--cap '((switch_command body: (braced_word)))))
+    (should (= 0 (portfile-ts-mode-tests--cap '((switch_pair)))))))
+
+(ert-deftest portfile-ts-mode-test-word-shapes ()
+  "Expand `_word' pointwise; `_word_simple' and `_variant_word' are separate."
+  (dolist (word '("x" "\"x\"" "{x}" "[x]" "$x" "\\x" "!$x" "{*}x"))
+    (portfile-ts-mode-tests--with-portfile (concat word " a\n")
+      (should (treesit-query-capture
+               (treesit-parser-root-node treesit-primary-parser)
+               `((command name: ,portfile-ts--word-patterns @x))))))
+  ;; `_concat_word' contributes components, not a `_concat_word' node.
+  (portfile-ts-mode-tests--with-portfile "x$y a\n"
+    (let ((root (treesit-parser-root-node treesit-primary-parser)))
+      (should (treesit-query-capture
+               root
+               '((command name: (simple_word) @x
+                          name: (variable_substitution) @y)))))))
+
+(ert-deftest portfile-ts-mode-test-named-definition-word-shapes ()
+  "`proc', `variant', `subport', and PortGroup names accept `_word' shapes."
+  (let ((shapes '("x" "{x}" "\"x\"" "$x" "[x]" "\\x")))
+    (dolist (word shapes)
+      (portfile-ts-mode-tests--with-portfile (concat "proc " word " {} {}\n")
+        (should (treesit-query-capture
+                 (treesit-parser-root-node treesit-primary-parser)
+                 `((proc_command proc_name: ,portfile-ts--word-patterns @x)))))
+      (portfile-ts-mode-tests--with-portfile (concat "variant " word " {}\n")
+        (should (treesit-query-capture
+                 (treesit-parser-root-node treesit-primary-parser)
+                 `((variant_command variant: ,portfile-ts--word-patterns @x)))))
+      (portfile-ts-mode-tests--with-portfile (concat "subport " word " {}\n")
+        (should (treesit-query-capture
+                 (treesit-parser-root-node treesit-primary-parser)
+                 `((subport_command subport: ,portfile-ts--word-patterns @x)))))
+      (portfile-ts-mode-tests--with-portfile (concat "PortGroup " word " 1.0\n")
+        (should (treesit-query-capture
+                 (treesit-parser-root-node treesit-primary-parser)
+                 `((portgroup_command group: ,portfile-ts--word-patterns @x))))))))
+
+(ert-deftest portfile-ts-mode-test-word-simple-and-variant-word-shapes ()
+  "Keep `_word_simple' and `_variant_word' separate from `_word'."
+  (portfile-ts-mode-tests--with-portfile
+      "switch -matchvar {m} -indexvar m$n -- x a {b}\n"
+    (let ((root (treesit-parser-root-node treesit-primary-parser)))
+      (should (treesit-query-capture root '((switch_command matchvar: (braced_word_simple) @x))))
+      (should (treesit-query-capture root '((switch_command indexvar: (simple_word) @x))))))
+  (portfile-ts-mode-tests--with-portfile "variant x requires m$n {}\n"
+    (should (portfile-ts-mode-tests--cap '((variant_command requires: (simple_word) @x))))
+    (should (portfile-ts-mode-tests--cap '((variant_command requires: (variable_substitution) @x))))))
+
+(ert-deftest portfile-ts-mode-test-quoted-dollar-command-shape ()
+  "`_quoted_dollar_command' injects `$[', `command', `]' in `quoted_word'."
+  (portfile-ts-mode-tests--with-portfile "x \"$[a]$\"\n"
+    (let ((root (treesit-parser-root-node treesit-primary-parser)))
+      (should (treesit-query-capture root '((quoted_word "$[" @x))))
+      (should (treesit-query-capture root '((quoted_word "]" @x))))
+      (should (treesit-query-capture root '((quoted_word) @x)))
+      (should (treesit-query-capture root '((command name: (simple_word) @x))))
+      ;; `_quoted_dollar_command', `_quoted_dollar_end', `_quoted_word_content'
+      ;; are hidden; `command_substitution' is a different node.
+      (should-not (treesit-query-capture root '((command_substitution) @x))))))
+
+(ert-deftest portfile-ts-mode-test-no-font-lock-rules-mismatch ()
+  "All query node types/fields match current `tree-sitter-portfile@dev'."
+  (let (warnings disabled)
+    (cl-letf (((symbol-function 'display-warning)
+               (lambda (type &rest _) (push type warnings))))
+      (let ((treesit-font-lock-level 4))
+        (portfile-ts-mode-tests--with-portfile ""
+          (setq disabled
+                (cl-loop for setting in treesit-font-lock-settings
+                         unless (treesit-font-lock-setting-enable setting)
+                         collect (treesit-font-lock-setting-feature setting))))))
+    (should-not (memq 'treesit-font-lock-rules-mismatch warnings))
+    (should-not disabled)))
 
 (provide 'portfile-ts-mode-tests)
 
