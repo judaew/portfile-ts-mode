@@ -433,6 +433,30 @@
       (should (assoc "${name}-devel"
                      (cdr (assoc "Variants" index)))))))
 
+(ert-deftest portfile-ts-mode-test-indent-region-first-line-and-continuation ()
+  "`indent-region' aligns first-line args and preserves continuation lines."
+  (let ((cases '(("name foo\n" . "name                foo\n")
+                 ("name    foo\n" . "name                foo\n")
+                 ("name foo bar\n" . "name                foo bar\n"))))
+    (dolist (case cases)
+      (portfile-ts-mode-tests--with-portfile (car case)
+        (indent-region (point-min) (point-max))
+        (should (equal (buffer-string) (cdr case))))))
+  (portfile-ts-mode-tests--with-portfile "name foo # comment\n"
+    (indent-region (point-min) (point-max))
+    (should (equal (buffer-string) "name                foo # comment\n")))
+  (portfile-ts-mode-tests--with-portfile "# name foo\nname[foo]\nname\n"
+    (indent-region (point-min) (point-max))
+    (should (equal (buffer-string) "# name foo\nname[foo]\nname\n")))
+  (portfile-ts-mode-tests--with-portfile
+      (concat "if {${x}} then {\na\n}\n" "proc p {} {\na\n}\n"
+              "switch x a {\n    b\n}\n" "variant x {}\n" "subport x {}\n"
+              "platform darwin {}\n")
+    (indent-region (point-min) (point-max))
+    (should (string-match-p "if {${x}} then {\n    a\n}" (buffer-string)))
+    (should (string-match-p "proc p {} {\n    a\n}" (buffer-string)))
+    (should (string-match-p "switch x a {\n    b\n}" (buffer-string)))))
+
 (provide 'portfile-ts-mode-tests)
 
 ;;; portfile-ts-mode-tests.el ends here

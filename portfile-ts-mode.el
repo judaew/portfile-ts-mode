@@ -519,6 +519,43 @@ same field name; return their original combined source."
                     portfile-ts-argument-indent-offset)))
      (t (indent-relative)))))
 
+(defun portfile-ts--align-command-arguments ()
+  "Align first argument after command name on current line."
+  (let ((bol (line-beginning-position))
+        (current-line (line-number-at-pos)))
+    (save-excursion
+      (goto-char bol)
+      (skip-chars-forward " \t")
+      (when-let* ((node (treesit-node-at (point)))
+                  (command (treesit-parent-until node "command"))
+                  (name (treesit-node-child-by-field-name command "name"))
+                  (arguments
+                   (treesit-node-child-by-field-name command "arguments")))
+        (let ((name-start (treesit-node-start name))
+              (name-end (treesit-node-end name))
+              (arguments-start (treesit-node-start arguments)))
+          (when (and (not (eq (char-before (line-end-position)) ?\\))
+                     (>= name-start bol)
+                     (< name-end arguments-start)
+                     (= current-line (line-number-at-pos name-start))
+                     (= current-line (line-number-at-pos name-end))
+                     (= current-line (line-number-at-pos arguments-start))
+                     (portfile-ts--whitespace-between-p name-end arguments-start))
+            (let* ((name-start-column
+                    (save-excursion
+                      (goto-char name-start)
+                      (current-column)))
+                   (name-end-column
+                    (save-excursion
+                      (goto-char name-end)
+                      (current-column)))
+                   (target-column
+                    (+ name-start-column portfile-ts-argument-indent-offset))
+                   (spaces (max 0 (- target-column name-end-column))))
+              (delete-region name-end arguments-start)
+              (goto-char name-end)
+              (insert (make-string spaces ?\s)))))))))
+
 (defun portfile-ts--indent-region (beg end &optional _loudly)
   "Indent region while preserving continuation-line alignment."
   (save-excursion
@@ -532,7 +569,8 @@ same field name; return their original combined source."
       (while (< (point) end-marker)
         (if (portfile-ts--indent-continuation-column)
             (indent-line-to (portfile-ts--indent-continuation-column))
-          (treesit-indent))
+          (treesit-indent)
+          (portfile-ts--align-command-arguments))
         (forward-line 1))
       (set-marker end-marker nil))))
 
