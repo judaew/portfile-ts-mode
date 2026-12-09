@@ -181,6 +181,7 @@ MacPorts Portfiles typically use column 20."
    :feature 'property
    :override t
    `((livecheck_regex_command "livecheck.regex" @font-lock-property-name-face)
+     (livecheck_regex_command name: (simple_word) @font-lock-property-name-face)
      (command "license" @font-lock-property-name-face)
      (command "platforms" @font-lock-property-name-face)
      (command "maintainers" @font-lock-property-name-face)
@@ -244,24 +245,58 @@ MacPorts Portfiles typically use column 20."
         (cons (treesit-node-start command)
               portfile-ts-argument-indent-offset)))))
 
+(defun portfile-ts--continuation-command-name ()
+  "Return command name for the command started on the previous line."
+  (save-excursion
+    (forward-line -1)
+    (back-to-indentation)
+    (let ((name (symbol-at-point)))
+      (when name (symbol-name name)))))
+
+(defun portfile-ts--option-like-p (name)
+  "Return non-nil when NAME looks like a Portfile option/keyword."
+  (and name
+       (or (string-match-p portfile-ts--option-regexp name)
+           (member name '("license" "platforms" "maintainers")))))
+
+(defun portfile-ts--indent-continuation-column ()
+  "Return indentation column for a continuation line, or nil."
+  (let ((bol (line-beginning-position)))
+    (when (save-excursion
+            (goto-char bol)
+            (and (zerop (forward-line -1))
+                 (progn (end-of-line) (eq (char-before) ?\\))))
+      (let* ((prev-indent (save-excursion
+                            (forward-line -1)
+                            (current-indentation)))
+             (first-continuation
+              (save-excursion
+                (goto-char bol)
+                (if (zerop (forward-line -2))
+                    (progn (end-of-line) (not (eq (char-before) ?\\)))
+                  t)))
+             (cmd (and first-continuation (portfile-ts--continuation-command-name))))
+        (cond
+         ((not first-continuation) prev-indent)
+         ;; long_description is a MacPorts special case: continuation is
+         ;; indented by +4 from the command line, not to argument column.
+         ((equal cmd "long_description")
+          (+ prev-indent portfile-ts-indent-offset))
+         ;; Portfile options align continuation values to the argument
+         ;; column (same style as top-level), even inside blocks.
+         ((portfile-ts--option-like-p cmd)
+          portfile-ts-argument-indent-offset)
+         ;; Command invocations (reinplace/xinstall/...) continue with +4.
+         (t (+ prev-indent portfile-ts-indent-offset)))))))
+
 (defun portfile-ts--indent-tab ()
   "Indent line or align command arguments."
   (interactive)
-  (let ((bol (line-beginning-position)))
+  (let ((bol (line-beginning-position))
+        (continuation (portfile-ts--indent-continuation-column)))
     (cond
-     ;; Continuation line
-     ((save-excursion
-        (goto-char bol)
-        (forward-line -1)
-        (end-of-line)
-        (eq (char-before) ?\\))
-      (let ((indent (save-excursion
-                      (forward-line -1)
-                      (current-indentation))))
-        (indent-line-to
-         (if (= indent 0)
-             portfile-ts-argument-indent-offset
-           indent))))
+     (continuation
+      (indent-line-to continuation))
 
      ;; Line indentation
      ((<= (point) (+ bol (current-indentation)))
@@ -283,6 +318,23 @@ MacPorts Portfiles typically use column 20."
       (indent-to (+ (current-indentation)
                     portfile-ts-argument-indent-offset)))
      (t (indent-relative)))))
+
+(defun portfile-ts--indent-region (beg end &optional _loudly)
+  "Indent region while preserving continuation-line alignment."
+  (save-excursion
+    (goto-char beg)
+    (setq beg (line-beginning-position))
+    (goto-char end)
+    (unless (bolp)
+      (forward-line 1))
+    (let ((end-marker (copy-marker (point))))
+      (goto-char beg)
+      (while (< (point) end-marker)
+        (if (portfile-ts--indent-continuation-column)
+            (indent-line-to (portfile-ts--indent-continuation-column))
+          (treesit-indent))
+        (forward-line 1))
+      (set-marker end-marker nil))))
 
 (defun portfile-ts--indent-rules ()
   "Return tree-sitter indent rules for `portfile-ts-mode'."
@@ -377,7 +429,7 @@ MacPorts Portfiles typically use column 20."
 
     ;; Set `indent-line' and `indent-region' after `treesit-major-mode-setup'
     (setq-local indent-line-function #'portfile-ts--indent-tab)
-    (setq-local indent-region-function #'treesit-indent-region)))
+    (setq-local indent-region-function #'portfile-ts--indent-region)))
 
 ;; A Portfile starts with a vim modeline (mode: tcl); don't offer it
 ;; as file local variables, it would override this major mode

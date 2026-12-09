@@ -133,29 +133,34 @@
   (portfile-ts-mode-tests--with-portfile
       (concat "checksums rmd160 abc \\\n"
               "sha256 def\n"
+              "post-patch {\n"
+              "reinplace \"s|a|b|g\" \\\n"
+              "${worksrcpath}/foo\n"
               "xinstall -m 755 ${worksrcpath}/foo \\\n"
               "${destroot}${prefix}/bin/foo\n"
-              "depends_lib-append port:zlib\n"
+              "}\n"
               "if {${x}} {\n"
-              "a\n"
+              "depends_lib-append port:zlib \\\n"
+              "port:bzip2\n"
+              "long_description \\\n"
+              "    hello\n"
               "}\n")
-    ;; `indent-region' uses `treesit-indent-region', so indent the
-    ;; continuation lines through the line function first.
-    (goto-char (point-min))
-    (forward-line 1)
-    (portfile-ts--indent-tab)
-    (forward-line 2)
-    (portfile-ts--indent-tab)
     (indent-region (point-min) (point-max))
     (should (equal
              (buffer-string)
              (concat "checksums rmd160 abc \\\n"
                      "                    sha256 def\n"
-                     "xinstall -m 755 ${worksrcpath}/foo \\\n"
-                     "                    ${destroot}${prefix}/bin/foo\n"
-                     "depends_lib-append port:zlib\n"
+                     "post-patch {\n"
+                     "    reinplace \"s|a|b|g\" \\\n"
+                     "        ${worksrcpath}/foo\n"
+                     "    xinstall -m 755 ${worksrcpath}/foo \\\n"
+                     "        ${destroot}${prefix}/bin/foo\n"
+                     "}\n"
                      "if {${x}} {\n"
-                     "    a\n"
+                     "    depends_lib-append port:zlib \\\n"
+                     "                    port:bzip2\n"
+                     "    long_description \\\n"
+                     "        hello\n"
                      "}\n")))))
 
 ;;; Control structures
