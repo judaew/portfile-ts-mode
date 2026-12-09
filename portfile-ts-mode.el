@@ -57,7 +57,7 @@ MacPorts Portfiles typically use column 20."
             :commit "379fa2ac2f040ceae259db6c7e5d6e9965370292")
  t)
 
-;; TODO: imenu, details port, format file, goto def/var, goto deps
+;; TODO: details port, format file, goto def/var, goto deps
 (defvar-keymap portfile-ts-mode-map
   :parent prog-mode-map)
 
@@ -128,6 +128,44 @@ MacPorts Portfiles typically use column 20."
 (defconst portfile-ts--defun-regexp
   (rx (or "phase_hook" "variant_command" "platform_command"
           "subport_command" "proc_command")))
+
+(defun portfile-ts--node-field-text (node field-name)
+  "Return complete source text of NODE children in FIELD-NAME, or nil.
+Adjacent word components are represented as multiple children with the
+same field name; return their original combined source."
+  (let (first last)
+    (dolist (child (treesit-node-children node t))
+      (when (equal (treesit-node-field-name child) field-name)
+        (unless first
+          (setq first child))
+        (setq last child)))
+    (when first
+      (buffer-substring-no-properties
+       (treesit-node-start first)
+       (treesit-node-end last)))))
+
+(defun portfile-ts--defun-name (node)
+  "Return display name for Portfile definition NODE."
+  (let ((type (treesit-node-type node)))
+    (cond
+     ((equal type "platform_command")
+      (let ((platform (portfile-ts--node-field-text node "platform"))
+            (arch
+             (cl-loop for child in (treesit-node-children node t)
+                      when (equal (treesit-node-field-name child) "arch")
+                      collect (treesit-node-text child))))
+        (when platform
+          (mapconcat #'identity (cons platform arch) " "))))
+     (t
+      (portfile-ts--node-field-text
+       node
+       (pcase type
+         ("proc_command" "proc_name")
+         ("variant_command" "variant")
+         ("subport_command" "subport")
+         ("portgroup_command" "group")
+         ("phase_hook" "name")
+         (_ "name")))))))
 
 ;;; Font lock
 ;;  ---------
@@ -510,7 +548,7 @@ MacPorts Portfiles typically use column 20."
 ;;; Imenu
 ;;  -----
 
-;; TODO: [WIP]
+;; Connected in `portfile-ts-mode' using `treesit-simple-imenu-settings'.
 
 ;;; Completion
 ;;  ----------
@@ -581,10 +619,18 @@ MacPorts Portfiles typically use column 20."
                 (cons #'portfile-ts-completion-at-point
                       completion-at-point-functions))
 
-    ;; Others
+    ;; Navigation, outline, Imenu
     (setq-local treesit-thing-settings
                 `((portfile (defun ,portfile-ts--defun-regexp))))
     (setq-local treesit-outline-predicate portfile-ts--defun-regexp)
+    (setq-local treesit-defun-name-function #'portfile-ts--defun-name)
+    (setq-local treesit-simple-imenu-settings
+                '(("Functions" "proc_command" nil nil)
+                  ("Variants" "variant_command" nil nil)
+                  ("Subports" "subport_command" nil nil)
+                  ("Phases" "phase_hook" nil nil)
+                  ("Platforms" "platform_command" nil nil)
+                  ("PortGroups" "portgroup_command" nil nil)))
 
     ;; Clickable URLs (homepage, master_sites etc)
     (goto-address-prog-mode 1)

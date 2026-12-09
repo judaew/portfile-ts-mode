@@ -400,6 +400,39 @@
         (should (or (treesit-query-capture root '((ERROR) @e))
                     (treesit-query-capture root '((MISSING) @m))))))))
 
+(ert-deftest portfile-ts-mode-test-imenu ()
+  "Connect `treesit-simple-imenu' with correct Portfile name fields."
+  (require 'imenu)
+  (portfile-ts-mode-tests--with-portfile
+      (concat "proc p {} {}\n" "variant x {}\n" "subport y {}\n"
+              "post-destroot {}\n" "platform darwin i386 x86_64 {}\n"
+              "PortGroup python 1.0\n")
+    (should (eq imenu-create-index-function #'treesit-simple-imenu))
+    (let ((index (funcall imenu-create-index-function)))
+      (should (assoc "p" (cdr (assoc "Functions" index))))
+      (should (assoc "x" (cdr (assoc "Variants" index))))
+      (should (assoc "y" (cdr (assoc "Subports" index))))
+      (should (assoc "post-destroot" (cdr (assoc "Phases" index))))
+      (should (assoc "darwin i386 x86_64" (cdr (assoc "Platforms" index))))
+      (should (assoc "python" (cdr (assoc "PortGroups" index)))))))
+
+(ert-deftest portfile-ts-mode-test-imenu-concatenated-definition-names ()
+  "Imenu uses complete names made from adjacent word components."
+  (require 'imenu)
+  (portfile-ts-mode-tests--with-portfile
+      (concat "subport ${name}-devel {}\n"
+              "subport git-devel {}\n"
+              "proc ${name}-helper {} {}\n"
+              "variant ${name}-devel {}\n")
+    (let ((index (funcall imenu-create-index-function)))
+      (let ((subports (cdr (assoc "Subports" index))))
+        (should (assoc "${name}-devel" subports))
+        (should (assoc "git-devel" subports)))
+      (should (assoc "${name}-helper"
+                     (cdr (assoc "Functions" index))))
+      (should (assoc "${name}-devel"
+                     (cdr (assoc "Variants" index)))))))
+
 (provide 'portfile-ts-mode-tests)
 
 ;;; portfile-ts-mode-tests.el ends here
