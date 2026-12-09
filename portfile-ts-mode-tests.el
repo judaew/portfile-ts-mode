@@ -364,6 +364,42 @@
             (should (< result baz-start))
             (should-not (= result bar-start))))))))
 
+(ert-deftest portfile-ts-mode-test-error-and-missing ()
+  "Both synthetic `ERROR' and `MISSING' are queried for warning face."
+  (portfile-ts-mode-tests--with-portfile "if {x} {\n"
+    (let ((root (treesit-parser-root-node treesit-primary-parser)))
+      (should (treesit-query-capture root '((MISSING) @m)))
+      (should (treesit-query-capture root '((MISSING "}") @m)))
+      (should-not (treesit-query-capture root '((ERROR) @e))))
+    (should (treesit-query-compile
+             'portfile
+             '((ERROR) @font-lock-warning-face
+               (MISSING) @font-lock-warning-face)))))
+
+(ert-deftest portfile-ts-mode-test-missing-visible ()
+  "Zero-width `MISSING' still marks an existing warning character."
+  (dolist (sample '("x {x\n" "if {x} {\n" "proc p {} {\n"
+                    "x \"\n" "x [a\n"))
+    (portfile-ts-mode-tests--with-portfile sample
+      (font-lock-ensure)
+      (let ((root (treesit-parser-root-node treesit-primary-parser)))
+        (when (treesit-query-capture root '((MISSING) @m))
+          (let ((i (point-min)) found)
+            (while (and (< i (point-max)) (not found))
+              (setq found (eq (get-text-property i 'face)
+                              'font-lock-warning-face))
+              (setq i (1+ i)))
+            (should found)))))))
+
+(ert-deftest portfile-ts-mode-test-missing-forms ()
+  "Check actual synthetic `ERROR' / `MISSING' per incomplete form."
+  (dolist (sample '("if {x} {\n" "proc p {} {\n" "variant x {\n"
+                    "subport x {\n" "x {x\n" "x \"\n" "x [a\n"))
+    (portfile-ts-mode-tests--with-portfile sample
+      (let ((root (treesit-parser-root-node treesit-primary-parser)))
+        (should (or (treesit-query-capture root '((ERROR) @e))
+                    (treesit-query-capture root '((MISSING) @m))))))))
+
 (provide 'portfile-ts-mode-tests)
 
 ;;; portfile-ts-mode-tests.el ends here

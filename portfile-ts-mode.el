@@ -257,7 +257,8 @@ MacPorts Portfiles typically use column 20."
 
    :feature 'error
    :override t
-   '((ERROR) @font-lock-warning-face)))
+   '((ERROR) @font-lock-warning-face
+     (MISSING) @font-lock-warning-face)))
 
 ;;; Comment navigation
 ;;  -----------------
@@ -359,6 +360,39 @@ MacPorts Portfiles typically use column 20."
           (portfile-ts--forward-comment-positive n)
         (let ((forward-comment-function nil))
           (forward-comment n)))))))
+
+;;; Synthetic incomplete-token highlighting
+;;  -------------------------------------
+
+(defun portfile-ts--previous-nonspace-position (pos)
+  "Return position of previous non-whitespace character before POS."
+  (let ((p (min pos (point-max))))
+    (while (and (> p (point-min))
+                (memq (char-before p) '(?\s ?\t ?\n ?\r ?\f)))
+      (setq p (1- p)))
+    (when (> p (point-min))
+      (1- p))))
+
+(defun portfile-ts--fontify-missing (_beg _end)
+  "Mark an existing character next to zero-width `MISSING' nodes."
+  (when treesit-primary-parser
+    (let ((root (treesit-parser-root-node treesit-primary-parser)))
+      (dolist (capture (treesit-query-capture root '((MISSING) @missing)))
+        (let* ((node (cdr capture))
+               (start (treesit-node-start node))
+               (end (treesit-node-end node)))
+          (unless (< start end)
+            (when-let* ((target
+                         (or (portfile-ts--previous-nonspace-position start)
+                             (and (< start (point-max)) start))))
+              (put-text-property target (1+ target)
+                                 'face 'font-lock-warning-face))))))))
+
+(defun portfile-ts--fontify-region (beg end &optional loudly)
+  "Fontify BEG..END, then mark synthetic `MISSING' insertion points."
+  (let ((result (font-lock-default-fontify-region beg end loudly)))
+    (portfile-ts--fontify-missing beg end)
+    result))
 
 ;;; Indentation
 ;;  ----------
@@ -556,6 +590,7 @@ MacPorts Portfiles typically use column 20."
     (goto-address-prog-mode 1)
 
     (treesit-major-mode-setup)
+    (setq-local font-lock-fontify-region-function #'portfile-ts--fontify-region)
 
     ;; Set `indent-line' and `indent-region' after `treesit-major-mode-setup'
     (setq-local indent-line-function #'portfile-ts--indent-tab)
