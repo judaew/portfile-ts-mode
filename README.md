@@ -1,16 +1,12 @@
-<div align="center">
-
 # portfile-ts-mode
 
 ![GitHub License](https://badgen.net/github/license/judaew/portfile-ts-mode)
 ![Github Tag](https://badgen.net/github/tag/judaew/portfile-ts-mode)
 
-</div>
-
 A tree-sitter-based major mode for editing [MacPorts](https://www.macports.org/)
 Portfiles, using Emacs's built-in tree-sitter support.
 
-![portfile-ts-mode](https://github.com/user-attachments/assets/3043ec8c-6636-4a9f-a250-0160e1fabebc)
+![portfile-ts-mode](https://github.com/user-attachments/assets/baf6c362-4420-4b2a-851a-b3ca4ae49fb5)
 
 Parser: [tree-sitter-portfile](https://github.com/judaew/tree-sitter-portfile)
 
