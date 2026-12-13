@@ -17,11 +17,16 @@ Parser: [tree-sitter-portfile](https://github.com/judaew/tree-sitter-portfile)
 ## Features
 
 - Syntax highlighting (tree-sitter-based)
-- Indentation and alignment
+- Indentation and alignment (command arguments to column 20)
 - Completion for options (built-in and PortGroups)
 - Syntax-aware navigation and outline support
-- Commands and commands menu for common MacPorts operations
-- Maintainer livecheck sidebar for checking port version
+- Comment handling, clickable URLs
+
+This package is only the Emacs editing experience. Running MacPorts
+actions — livecheck, portspec queue, bump, build/install phases,
+commit — lives in the separate
+[dryport](https://github.com/judaew/dryport) TUI, which embeds its
+own editor with the same tree-sitter highlighting.
 
 ## Installation
 
@@ -60,48 +65,17 @@ The mode integrates with Emacs's standard `completion-at-point-functions`,
 so completion works with built-in completion and packages such as Corfu.
 Company can use it's `company-capf` backend
 
-### MacPorts commands
+### Indentation
 
-Press `C-x c` in a Portfile to open `portfile-ts-menu`.
+Blocks indent by `portfile-ts-indent-offset` (default 4), and the
+value of a top-level Portfile option aligns to
+`portfile-ts-argument-indent-offset` (default column 20);
+continuation lines follow the same convention. `TAB` indents the
+current line or aligns command arguments, and `indent-region`
+reindents a whole region the same way.
 
-The transient menu provides commands for common operations:
+### MacPorts operations outside Emacs
 
-![portfile-ts-menu](https://github.com/user-attachments/assets/13eec0b0-3b62-468d-a084-14336ac779dc)
-
-When a Portfile defines subports, the relevant commands prompt for the
-port to operate on.
-
-The menu also provides two options:
-
-| Option              | Description                                               |
-|---------------------|-----------------------------------------------------------|
-| `-e` (Environment)  | Pass environment variable assignments, such as `CC=clang` |
-| `-o` (Port options) | Override Portfile options, such as `build_arch=arm64`     |
-
-Use `portfile-ts-output-toggle` to show or hide the \*port\* output buffer.
-
-### Maintainer livecheck
-
-Run `M-x portfile-ts-livecheck` or select Livecheck from the transient menu
-to open the livecheck sidebar.
-
-Set `portfile-ts-livecheck-maintainer` to your MacPorts maintainer
-handle. If it is empty, the mode prompts for a maintainer when the
-sidebar is opened.
-
-The sidebar displays the old and new versions reported by `port livecheck`,
-highighting errors when a check fails.
-
-<img src="https://github.com/user-attachments/assets/cc2c8a24-64de-4f93-aa0c-523b83e6d2f0" alt="portfile-ts-livecheck" width="50%">
-
-Available keybindings:
-
-| Key | Action                                                             |
-|-----|--------------------------------------------------------------------|
-| RET | Open the Portfile for the selected port                            |
-| q   | Stop livecheck and close the sidebar                               |
-| u   | Refresh the results                                                |
-| w   | Copy the full value of the current cell                            |
-| m   | Copy an update message in the format `<port>: update to <version>` |
-
-Use `portfile-ts-livecheck-toggle` to show or hide the sidebar.
+Build, install, livecheck, queueing, bumping and committing ports are
+not part of this package anymore; use
+[dryport](https://github.com/judaew/dryport) for those workflows.

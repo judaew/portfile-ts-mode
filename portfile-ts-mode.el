@@ -5,7 +5,7 @@
 ;; Author: Vadym-Valdis Yudaiev <judaew@outlook.com>
 ;; URL: https://github.com/judaew/portfile-ts-mode
 ;; SPDX-License-Identifier: MIT
-;; Version: 0.3.2
+;; Version: 0.4.0
 ;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: languages, macports, portfile
 
@@ -14,13 +14,12 @@
 ;; `portfile-ts-mode' provides a tree-sitter-based major mode for
 ;; editing MacPorts Portfiles,
 ;;
-;; Features include syntax highlight, indentation, completion, and
-;; navigation between Portfile constructs.  The package also provides
-;; commands for common MacPorts operations and livecheck interface for
-;; checking versions of ports maintained by a specified maintainer.
+;; Features include syntax highlight, indentation and alignment,
+;; completion, and navigation between Portfile constructs.
 ;;
-;; See `portfile-ts-commands.el' and `portfile-ts-livecheck.el' for
-;; details.
+;; Running MacPorts actions (build, install, livecheck, queue,
+;; bump, commit, ...) is handled by the separate `dryport' TUI:
+;; https://github.com/judaew/dryport
 
 ;;; Code:
 
@@ -30,10 +29,6 @@
 (require 'treesit)
 (require 'json)
 (require 'rx)
-
-(autoload 'portfile-ts-edit "portfile-ts-commands" nil t)
-(autoload 'portfile-ts-menu "portfile-ts-commands" nil t)
-(autoload 'portfile-ts-livecheck "portfile-ts-livecheck" nil t)
 
 (defgroup portfile-ts-mode nil
   "Major mode for MacPorts Portfiles, powered by tree-sitter."
@@ -57,12 +52,9 @@ MacPorts Portfiles typically use column 20."
             :commit "379fa2ac2f040ceae259db6c7e5d6e9965370292")
  t)
 
-;; TODO: details port, format file, goto def/var, goto deps
+;; TODO: goto def/var, goto deps
 (defvar-keymap portfile-ts-mode-map
   :parent prog-mode-map)
-
-(define-key portfile-ts-mode-map
-            (kbd "C-x c") #'portfile-ts-menu)
 
 (defvar portfile-ts--syntax-table
   (let ((table (make-syntax-table prog-mode-syntax-table)))
