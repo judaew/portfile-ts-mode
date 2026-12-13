@@ -12,7 +12,7 @@
 ;;; Commentary:
 ;;
 ;; `portfile-ts-mode' provides a tree-sitter-based major mode for
-;; editing MacPorts Portfiles,
+;; editing MacPorts Portfiles.
 ;;
 ;; Features include syntax highlight, indentation and alignment,
 ;; completion, and navigation between Portfile constructs.
@@ -95,7 +95,7 @@ MacPorts Portfiles typically use column 20."
                   (append
                    (portfile-ts--lang-spec "options")
                    (portfile-ts--lang-spec "portgroups")))))
-  "All Portfile keywords from Portfile language definities.")
+  "All Portfile keywords from Portfile language definitions.")
 
 (defconst portfile-ts--option-regexp
   (concat
@@ -226,8 +226,8 @@ same field name; return their original combined source."
    `((reinplace_command "reinplace" @font-lock-builtin-face)
      (((command name: (simple_word) @font-lock-builtin-face
                 ))
-       (:match ,portfile-ts--builtin-regexp
-               @font-lock-builtin-face)))
+      (:match ,portfile-ts--builtin-regexp
+              @font-lock-builtin-face)))
 
    :feature 'property
    :override t
@@ -374,7 +374,9 @@ same field name; return their original combined source."
       nil)))
 
 (defun portfile-ts--forward-comment (count)
-  "Portfile `forward-comment-function' honoring escaped LF and CRLF."
+  "Portfile `forward-comment-function' honoring escaped LF and CRLF.
+COUNT, as in `forward-comment', is the number of comments to move
+over; nil means 1."
   (let ((n (or count 1)))
     (cond
      ((zerop n)
@@ -419,7 +421,8 @@ same field name; return their original combined source."
                                  'face 'font-lock-warning-face))))))))
 
 (defun portfile-ts--fontify-region (beg end &optional loudly)
-  "Fontify BEG..END, then mark synthetic `MISSING' insertion points."
+  "Fontify BEG..END, then mark synthetic `MISSING' insertion points.
+LOUDLY is passed through to `font-lock-default-fontify-region'."
   (let ((result (font-lock-default-fontify-region beg end loudly)))
     (portfile-ts--fontify-missing beg end)
     result))
@@ -549,7 +552,7 @@ same field name; return their original combined source."
               (insert (make-string spaces ?\s)))))))))
 
 (defun portfile-ts--indent-region (beg end &optional _loudly)
-  "Indent region while preserving continuation-line alignment."
+  "Indent lines from BEG to END while preserving continuation alignment."
   (save-excursion
     (goto-char beg)
     (setq beg (line-beginning-position))
@@ -559,10 +562,11 @@ same field name; return their original combined source."
     (let ((end-marker (copy-marker (point))))
       (goto-char beg)
       (while (< (point) end-marker)
-        (if (portfile-ts--indent-continuation-column)
-            (indent-line-to (portfile-ts--indent-continuation-column))
-          (treesit-indent)
-          (portfile-ts--align-command-arguments))
+        (let ((continuation (portfile-ts--indent-continuation-column)))
+          (if continuation
+              (indent-line-to continuation)
+            (treesit-indent)
+            (portfile-ts--align-command-arguments)))
         (forward-line 1))
       (set-marker end-marker nil))))
 

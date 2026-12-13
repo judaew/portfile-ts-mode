@@ -63,7 +63,7 @@ include:
 
 The mode integrates with Emacs's standard `completion-at-point-functions`,
 so completion works with built-in completion and packages such as Corfu.
-Company can use it's `company-capf` backend
+Company can use its `company-capf` backend
 
 ### Indentation
 
