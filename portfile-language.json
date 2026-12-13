@@ -472,6 +472,7 @@
     "gpg_verify",
     "haskell_cabal",
     "haskell_stack",
+    "hunspelldict",
     "janet",
     "java",
     "legacysupport",

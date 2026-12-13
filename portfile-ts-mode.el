@@ -49,7 +49,7 @@ MacPorts Portfiles typically use column 20."
 (add-to-list
  'treesit-language-source-alist
  '(portfile "https://github.com/judaew/tree-sitter-portfile"
-            :commit "379fa2ac2f040ceae259db6c7e5d6e9965370292")
+            :commit "802da012487938be94f32542b683528135ee2edd") ;; v0.3.0
  t)
 
 ;; TODO: goto def/var, goto deps
