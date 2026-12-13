@@ -311,64 +311,44 @@ same field name; return their original combined source."
        "\\`[ \t\r\n\f]*\\'"
        (buffer-substring-no-properties beg end))))
 
-(defun portfile-ts--scan-forward-comments (remaining comments)
-  "Skip REMAINING comments from point; COMMENTS are sorted comment nodes."
-  (if (zerop remaining)
-      t
-    (let ((point (point)))
-      (when-let* ((node
-                   (or
-                    (cl-find-if
-                     (lambda (node)
-                       (and (<= (treesit-node-start node) point)
-                            (< point (treesit-node-end node))))
-                     comments)
-                    (cl-find-if
-                     (lambda (node)
-                       (and (>= (treesit-node-start node) point)
-                            (portfile-ts--whitespace-between-p
-                             point (treesit-node-start node))))
-                     comments))))
-        (goto-char (treesit-node-end node))
-        (portfile-ts--scan-forward-comments (1- remaining) comments)))))
-
-(defun portfile-ts--scan-backward-comments (remaining comments)
-  "Skip REMAINING comments backward; COMMENTS are sorted comment nodes."
+(defun portfile-ts--scan-comments (remaining comments backward)
+  "Skip REMAINING comments from point, backward if BACKWARD is non-nil.
+COMMENTS are comment nodes in traversal order: ascending for
+forward movement, descending for backward."
   (if (zerop remaining)
       t
     (let* ((point (point))
-           (reversed (reverse comments))
            (node
-            (or
-             (cl-find-if
-              (lambda (node)
-                (and (< (treesit-node-start node) point)
-                     (< point (treesit-node-end node))))
-              comments)
-             (cl-find-if
-              (lambda (node)
-                (and (<= (treesit-node-end node) point)
-                     (portfile-ts--whitespace-between-p
-                      (treesit-node-end node) point)))
-              reversed))))
+            (or (cl-find-if
+                 (lambda (node)
+                   (if backward
+                       (and (< (treesit-node-start node) point)
+                            (< point (treesit-node-end node)))
+                     (and (<= (treesit-node-start node) point)
+                          (< point (treesit-node-end node)))))
+                 comments)
+                (cl-find-if
+                 (lambda (node)
+                   (if backward
+                       (and (<= (treesit-node-end node) point)
+                            (portfile-ts--whitespace-between-p
+                             (treesit-node-end node) point))
+                     (and (>= (treesit-node-start node) point)
+                          (portfile-ts--whitespace-between-p
+                           point (treesit-node-start node)))))
+                 comments))))
       (when node
-        (goto-char (treesit-node-start node))
-        (portfile-ts--scan-backward-comments (1- remaining) comments)))))
+        (goto-char (if backward
+                       (treesit-node-start node)
+                     (treesit-node-end node)))
+        (portfile-ts--scan-comments (1- remaining) comments backward)))))
 
-(defun portfile-ts--forward-comment-positive (count)
-  "Move forward across COUNT comments, returning non-nil on success."
+(defun portfile-ts--move-over-comments (count backward)
+  "Move across COUNT comments, backward if BACKWARD, non-nil on success."
   (let ((original-point (point))
         (comments (portfile-ts--comment-nodes)))
-    (if (portfile-ts--scan-forward-comments count comments)
-        t
-      (goto-char original-point)
-      nil)))
-
-(defun portfile-ts--forward-comment-negative (count)
-  "Move backward across COUNT comments, returning non-nil on success."
-  (let ((original-point (point))
-        (comments (portfile-ts--comment-nodes)))
-    (if (portfile-ts--scan-backward-comments count comments)
+    (if (portfile-ts--scan-comments
+         count (if backward (reverse comments) comments) backward)
         t
       (goto-char original-point)
       nil)))
@@ -384,12 +364,12 @@ over; nil means 1."
         (forward-comment 0)))
      ((minusp n)
       (if comment-end-can-be-escaped
-          (portfile-ts--forward-comment-negative (- n))
+          (portfile-ts--move-over-comments (- n) t)
         (let ((forward-comment-function nil))
           (forward-comment n))))
      (t
       (if comment-end-can-be-escaped
-          (portfile-ts--forward-comment-positive n)
+          (portfile-ts--move-over-comments n nil)
         (let ((forward-comment-function nil))
           (forward-comment n)))))))
 
@@ -405,15 +385,16 @@ over; nil means 1."
     (when (> p (point-min))
       (1- p))))
 
-(defun portfile-ts--fontify-missing (_beg _end)
-  "Mark an existing character next to zero-width `MISSING' nodes."
+(defun portfile-ts--fontify-missing (beg end)
+  "Mark an existing character next to zero-width `MISSING' nodes in BEG..END."
   (when treesit-primary-parser
     (let ((root (treesit-parser-root-node treesit-primary-parser)))
       (dolist (capture (treesit-query-capture root '((MISSING) @missing)))
         (let* ((node (cdr capture))
                (start (treesit-node-start node))
-               (end (treesit-node-end node)))
-          (unless (< start end)
+               (node-end (treesit-node-end node)))
+          (when (and (<= beg start) (<= start end)
+                     (not (< start node-end)))
             (when-let* ((target
                          (or (portfile-ts--previous-nonspace-position start)
                              (and (< start (point-max)) start))))

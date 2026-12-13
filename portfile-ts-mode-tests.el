@@ -457,6 +457,99 @@
     (should (string-match-p "proc p {} {\n    a\n}" (buffer-string)))
     (should (string-match-p "switch x a {\n    b\n}" (buffer-string)))))
 
+(ert-deftest portfile-ts-mode-test-comments-backward-escaped ()
+  "Backward `forward-comment' crosses escaped LF/CRLF comments."
+  (dolist (eol '("\n" "\r\n"))
+    (let ((sample (concat "# foo \\" eol "bar" eol "baz" eol)))
+      (portfile-ts-mode-tests--with-portfile sample
+        (goto-char (point-min))
+        (search-forward "baz")
+        (beginning-of-line)
+        (should (forward-comment -1))
+        (should (= (point) (point-min)))
+        ;; At the start of the comment there is nothing before it:
+        ;; failure restores point instead of moving.
+        (should-not (forward-comment -1))
+        (should (= (point) (point-min)))))))
+
+(ert-deftest portfile-ts-mode-test-comments-forward-multiple ()
+  "`forward-comment' with COUNT > 1 skips that many comments."
+  (portfile-ts-mode-tests--with-portfile "# a\n# b\nx\n"
+    (goto-char (point-min))
+    (should (forward-comment 2))
+    ;; Point lands at the end of the second comment node, i.e.
+    ;; just before its terminating newline.
+    (should (looking-at "\nx"))
+    (should-not (forward-comment 1))
+    (should (looking-at "\nx"))))
+
+(ert-deftest portfile-ts-mode-test-completion-at-point ()
+  "Completion bounds cover the word at point; candidates include options."
+  (portfile-ts-mode-tests--with-portfile "vers"
+    (goto-char (point-max))
+    (let* ((result (portfile-ts-completion-at-point))
+           (start (nth 0 result))
+           (end (nth 1 result))
+           (candidates (nth 2 result)))
+      (should (= start (point-min)))
+      (should (= end (point-max)))
+      (should (member "version" candidates))
+      (should (member "version-append" candidates))
+      (should (member "depends_lib-append" candidates))
+      (should (member "post-destroot" candidates))
+      (should (eq (plist-get (nthcdr 3 result) :exclusive) 'no))))
+  (portfile-ts-mode-tests--with-portfile "depends_lib-app"
+    (goto-char (point-max))
+    (let ((result (portfile-ts-completion-at-point)))
+      (should (member "depends_lib-append" (nth 2 result))))))
+
+(ert-deftest portfile-ts-mode-test-indent-tab ()
+  "`TAB' (`--indent-tab') dispatches to block, align and continuation."
+  ;; At indentation: tree-sitter block indent.
+  (portfile-ts-mode-tests--with-portfile "if {${x}} {\na\n}\n"
+    (goto-char (point-min))
+    (search-forward "a")
+    (beginning-of-line)
+    (portfile-ts--indent-tab)
+    (should (equal (buffer-string) "if {${x}} {\n    a\n}\n")))
+  ;; After the command name: align the argument to column 20.
+  (portfile-ts-mode-tests--with-portfile "name foo\n"
+    (goto-char (point-min))
+    (forward-char 5)
+    (portfile-ts--indent-tab)
+    (should (equal (buffer-string) "name                foo\n")))
+  ;; On a continuation line: continuation column wins.
+  (portfile-ts-mode-tests--with-portfile
+      "checksums rmd160 abc \\\nsha256 def\n"
+    (goto-char (point-min))
+    (search-forward "sha256")
+    (beginning-of-line)
+    (portfile-ts--indent-tab)
+    (should (equal (buffer-string)
+                   "checksums rmd160 abc \\\n                    sha256 def\n"))))
+
+(ert-deftest portfile-ts-mode-test-missing-fontify-region-limited ()
+  "Only `MISSING' nodes inside BEG..END get the warning face."
+  (portfile-ts-mode-tests--with-portfile "x {x\n"
+    (let* ((root (treesit-parser-root-node treesit-primary-parser))
+           (node (cdr (car (treesit-query-capture root '((MISSING) @m)))))
+           (pos (treesit-node-start node))
+           (warn-p (lambda ()
+                     (let ((found nil)
+                           (i (point-min)))
+                       (while (and (< i (point-max)) (not found))
+                         (setq found (eq (get-text-property i 'face)
+                                         'font-lock-warning-face)
+                               i (1+ i)))
+                       found))))
+      (should (> pos (point-min)))
+      ;; Range ending before the node: nothing is marked.
+      (portfile-ts--fontify-missing (point-min) (1- pos))
+      (should-not (funcall warn-p))
+      ;; Range covering the node: the neighbouring char is marked.
+      (portfile-ts--fontify-missing (point-min) (point-max))
+      (should (funcall warn-p)))))
+
 (provide 'portfile-ts-mode-tests)
 
 ;;; portfile-ts-mode-tests.el ends here
